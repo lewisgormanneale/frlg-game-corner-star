@@ -10,12 +10,23 @@
 //   peek16 ADDR        print the u16 at ADDR
 //   peek32 ADDR        print the u32 at ADDR
 //   peekptr16 PTR OFF  print the u16 at *(u32 *)PTR + OFF
+//   dumpsave FILE      write the cartridge's flash (128 KB) to FILE
 //
 //   cc -O2 -o harness harness.c -lmgba
 //   ./harness rom.gba game.sav < commands.txt
+//
+// The Switch ROMs (revision 10) don't program the flash when they save: they
+// hand each 4 KB sector to the Switch's emulator with `swi 0x48` (WriteSector)
+// or `swi 0x56` (ReplaceSector), r0 = the sector, r1 = its data, and finish
+// with `swi 0x4C` (src/sloopsvc.c, src/save.c). The runner does what the
+// Switch does with them: it writes the sector into the cartridge's flash, so
+// the game's saves end up in the flash as on a GBA, and loading (which reads
+// the flash as usual) finds them. Each one is printed, as `svc ...`.
 
 #include <mgba/core/core.h>
 #include <mgba/core/log.h>
+#include <mgba/internal/arm/arm.h>
+#include <mgba/internal/gba/gba.h>
 #include <mgba-util/vfs.h>
 
 #include <fcntl.h>
@@ -71,6 +82,52 @@ static void shot(const color_t *video, unsigned width, unsigned height, const ch
     fclose(f);
 }
 
+#define SECTOR_SIZE 0x1000
+#define FLASH_SIZE 0x20000
+#define SVC_WRITE_SECTOR 0x48
+#define SVC_FINISH_SAVE 0x4C
+#define SVC_REPLACE_SECTOR 0x56
+
+static struct mCore *sCore;
+static void (*sBiosSwi16)(struct ARMCore *cpu, int immediate);
+
+static uint8_t *flash(void) {
+    struct GBA *gba = sCore->board;
+    if (gba->memory.savedata.type != SAVEDATA_FLASH1M || !gba->memory.savedata.data) {
+        fprintf(stderr, "the cartridge has no 128 KB flash (savedata type %d)\n", gba->memory.savedata.type);
+        exit(1);
+    }
+    return gba->memory.savedata.data;
+}
+
+static void sloop_swi16(struct ARMCore *cpu, int immediate) {
+    if (immediate == SVC_WRITE_SECTOR || immediate == SVC_REPLACE_SECTOR) {
+        uint32_t sector = cpu->gprs[0] & 0xFF;
+        uint32_t data = cpu->gprs[1];
+        if (sector >= FLASH_SIZE / SECTOR_SIZE) {
+            fprintf(stderr, "svc 0x%02x: bad sector %u\n", immediate, sector);
+            exit(1);
+        }
+        uint8_t *to = flash() + sector * SECTOR_SIZE;
+        for (uint32_t i = 0; i < SECTOR_SIZE; i++) {
+            to[i] = sCore->busRead8(sCore, data + i);
+        }
+        printf("svc %s %u\n", immediate == SVC_WRITE_SECTOR ? "WriteSector" : "ReplaceSector", sector);
+    } else if (immediate == SVC_FINISH_SAVE) {
+        printf("svc FinishSave\n");
+    } else {
+        sBiosSwi16(cpu, immediate);
+    }
+}
+
+static void hook_swis(struct mCore *core) {
+    struct ARMCore *cpu = core->cpu;
+    if (cpu->irqh.swi16 != sloop_swi16) {
+        sBiosSwi16 = cpu->irqh.swi16;
+        cpu->irqh.swi16 = sloop_swi16;
+    }
+}
+
 static void quiet(struct mLogger *logger, int category, enum mLogLevel level, const char *format,
                   va_list args) {
     (void) logger, (void) category, (void) level, (void) format, (void) args;
@@ -105,6 +162,8 @@ int main(int argc, char **argv) {
         return 1;
     }
     core->reset(core);
+    sCore = core;
+    hook_swis(core);
 
     char line[256];
     while (fgets(line, sizeof(line), stdin)) {
@@ -122,6 +181,7 @@ int main(int argc, char **argv) {
             run(core, 0, 24);
         } else if (!strcmp(command, "reset") && n == 1) {
             core->reset(core);
+            hook_swis(core);
         } else if (!strcmp(command, "shot") && n == 2) {
             shot(video, width, height, a);
         } else if (!strcmp(command, "peek16") && n == 2) {
@@ -134,6 +194,13 @@ int main(int argc, char **argv) {
             uint32_t base = core->busRead32(core, strtoul(a, NULL, 0));
             uint32_t addr = base + strtoul(b, NULL, 0);
             printf("peekptr16 0x%08x = %u\n", addr, core->busRead16(core, addr));
+        } else if (!strcmp(command, "dumpsave") && n == 2) {
+            FILE *f = fopen(a, "wb");
+            if (!f || fwrite(flash(), 1, FLASH_SIZE, f) != FLASH_SIZE) {
+                perror(a);
+                return 1;
+            }
+            fclose(f);
         } else {
             fprintf(stderr, "bad command: %s", line);
             return 2;

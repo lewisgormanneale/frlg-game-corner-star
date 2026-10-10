@@ -192,41 +192,95 @@ python3 tests/e2e/run_e2e.py <pokefirered dir>
 [`tests/make_test_save.py`](tests/make_test_save.py) writes a bare save that puts a
 player below the deliveryman in Viridian City's Pokémon Center with the card already
 received. [`tests/e2e/harness.c`](tests/e2e/harness.c) boots the ROM in mGBA and plays the
-button presses. Results on both Switch ROMs:
+button presses.
+
+The Switch ROMs don't write flash when they save. They hand each sector to the Switch's
+emulator (`swi 0x48` WriteSector, `swi 0x56` ReplaceSector, `swi 0x4C` FinishSave). The
+harness handles those calls the way the Switch does, writing the sector into the
+cartridge's flash, so the game really saves, and it can dump the flash.
+[`tests/save_diff.py`](tests/save_diff.py) decodes two saves the way the game loads them:
+the newest complete slot, every sector's checksum and signature checked, and SaveBlock2,
+SaveBlock1 and PokemonStorage put back together. It then lists every byte that differs,
+named by its field in `include/global.h`, plus the Hall of Fame and Trainer Tower
+sectors. Game stats are also shown decrypted.
+
+For each Switch ROM the runner:
+
+- **Diffs the save around the card.** Save, talk and answer YES, save again. Every
+  changed byte must belong to an allowed field, and the records must be 200.
+- **Runs a control.** The same inputs for the same number of frames, but answering NO.
+  The two runs' final saves must differ in the two records and nothing else.
+- **Reloads the save.** Saves after the card, resets, presses Continue, and reads the
+  records back.
+- **Checks the record rules.** Higher records stay; 199 and 12 become 200.
 
 ```
-ok   pokefirered_switch: YES sets the records: [0, 0, 200, 200]
-ok   pokefirered_switch: NO leaves them: [7, 8]
+ok   pokefirered_switch: save diff around the card holds only allowed fields:
+       SaveBlock2+0x0011 playTimeSeconds: 07 -> 1e
+       SaveBlock2+0x0012 playTimeVBlanks: 27 -> 28
+       SaveBlock2+0x0B00 pokeJump.jumpsInRow: 00 -> c8
+       SaveBlock2+0x0B14 berryPick.berriesPicked: 00 -> c8
+       SaveBlock1+0x06B8 objectEvents+0x18: 11 -> 22        (the player, now facing up)
+       SaveBlock1+0x06BC objectEvents+0x1C: 00 -> 01
+       SaveBlock1+0x06C0 objectEvents+0x20: 01 -> 02
+       SaveBlock1+0x1200 gameStats (game stat 0 SAVED_GAME): 23 -> 20   (1 -> 2 decrypted)
+ok   pokefirered_switch: both records changed in the save
+ok   pokefirered_switch: saved records are 200
+ok   pokefirered_switch: saved-game count went up by one: 1 -> 2
+ok   pokefirered_switch: YES vs NO control, final saves differ only in the records:
+       SaveBlock2+0x0B00 pokeJump.jumpsInRow: 00 -> c8
+       SaveBlock2+0x0B14 berryPick.berriesPicked: 00 -> c8
+ok   pokefirered_switch: NO run, records not in the save diff
+ok   pokefirered_switch: both runs saved the same first save
+ok   pokefirered_switch: records 200 after save, reset and Continue: [200, 200]
 ok   pokefirered_switch: higher records stay: [345, 1234]
 ok   pokefirered_switch: 199 and 12 become 200: [200, 200]
-ok   pokeleafgreen_switch: YES sets the records: [0, 0, 200, 200]
-ok   pokeleafgreen_switch: NO leaves them: [7, 8]
-ok   pokeleafgreen_switch: higher records stay: [345, 1234]
-ok   pokeleafgreen_switch: 199 and 12 become 200: [200, 200]
-ok   pokefirered_rev1 (GBA): refused, records unchanged: [0, 0]
+     (the same for pokeleafgreen_switch)
+ok   pokefirered_rev1 (GBA): refused, records not in the save diff
 ```
 
-Two limits of testing in mGBA:
+The control shows that play time, the saved-game count and the player's facing change
+from playing and saving, not from the card. The card's own slot and its RAM script don't
+change: the card stays, as Nintendo's cards do, and runs only when you talk to the
+deliveryman and answer YES. To check that the diff catches a mistake, I moved one of the
+card's writes 2 bytes, onto `berryPick.berriesPickedInRow`. The diff and control checks
+failed and named that field.
 
-- **Saving in the game does nothing with the Switch ROMs.** They save through the Switch
-  emulator's SWIs, which mGBA doesn't have. The game says it saved, but nothing persists.
-  The Trainer Card reads the records from RAM, so the star still shows, and RAM is what
-  a save on the Switch writes. To test saving in an emulator you would need a GBA-revision
-  build of the card, which this repo doesn't make.
+Limits:
+
+- **The test save is sparse:** no party, no boxes, few flags. The code writes at fixed
+  offsets from `gSaveBlock2Ptr`, which doesn't depend on what is in the save, and any
+  write elsewhere would show as a changed byte in these zeros.
 - **Mystery Gift itself can't be tested.** FireRed/LeafGreen's Mystery Gift needs the
   Wireless Adapter, so the test save has the card put in directly, the way PKHeX or the
   Mystery Gift Tool would.
-
-What hasn't been tested is the card on real Switch hardware.
+- **Real Switch hardware hasn't been tested.** The ROMs are pret's builds, which match
+  the Switch's byte for byte, but the emulator is mGBA, not Nintendo's.
 
 ## Safety
 
 - The code writes two u16 values in SaveBlock2, only to raise them, and only after the
-  ROM header check and your YES. The unit tests check that no other byte changes.
-- Back up first anyway: *Back up the save* on the GB-Link Switch page copies the save to a
-  `.sav` over Mystery Gift, and *Restore a save* writes it back.
+  ROM header check and your YES. The tests above check this in the real ROMs, down to the
+  saved bytes.
 - Receiving this card replaces the Wonder Card you have now, as any card does.
 - Use it only on the Switch's English FireRed or LeafGreen. The card refuses anything else.
+
+### Checking your own save
+
+The GB-Link Switch page's *Back up the save* copies the Switch's save to a `.sav` over
+Mystery Gift (*Restore a save* writes one back). That lets you diff your real save:
+
+1. Receive the card. Mystery Gift saves the game when it stores the card.
+2. Back up the save: `before.sav`.
+3. Talk to the deliveryman, answer YES, and save from the START menu without doing
+   anything else.
+4. Back up again: `after.sav`.
+5. Run `python3 tests/save_diff.py before.sav after.sav`.
+
+You should see the two records go to `c8` (200), unless they were already higher. You
+should also see play time, game stat 0 (SAVED_GAME) up by one, and possibly the player's
+`objectEvents` entry from turning around. Anything else is unexpected. Keep `before.sav`:
+*Restore a save* puts it back.
 
 ## Credits
 
