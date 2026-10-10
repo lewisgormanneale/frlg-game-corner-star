@@ -36,6 +36,8 @@ SB2_OPTIONS = 0x014
 OPTIONS_TEXT_SPEED_FAST = 2
 SB2_POKE_JUMP_JUMPS_IN_ROW = 0xB00
 SB2_BERRY_PICK_BERRIES_PICKED = 0xB14
+SB2_POKE_JUMP_BEST_JUMP_SCORE = 0xB0C
+SB2_BERRY_PICK_BEST_SCORE = 0xB10
 CONTINUE_GAME_WARP = 1
 
 # SaveBlock1
@@ -59,7 +61,7 @@ def checksum(data):
     return ((total >> 16) + total) & 0xFFFF
 
 
-def make_save(wc3, jumps=0, berries=0, mystery_gift=False):
+def make_save(wc3, jumps=0, berries=0, mystery_gift=False, jump_score=0, berry_score=0):
     sb2 = bytearray(SAVE_BLOCK_2_BYTES)
     sb2[SB2_PLAYER_NAME:SB2_PLAYER_NAME + 5] = bytes(bc.encode_text('TEST'))
     sb2[SB2_SPECIAL_SAVE_WARP_FLAGS] = CONTINUE_GAME_WARP
@@ -67,6 +69,8 @@ def make_save(wc3, jumps=0, berries=0, mystery_gift=False):
     sb2[SB2_OPTIONS] = OPTIONS_TEXT_SPEED_FAST
     struct.pack_into('<H', sb2, SB2_POKE_JUMP_JUMPS_IN_ROW, jumps)
     struct.pack_into('<H', sb2, SB2_BERRY_PICK_BERRIES_PICKED, berries)
+    struct.pack_into('<I', sb2, SB2_POKE_JUMP_BEST_JUMP_SCORE, jump_score)
+    struct.pack_into('<I', sb2, SB2_BERRY_PICK_BEST_SCORE, berry_score)
 
     sb1 = bytearray(SAVE_BLOCK_1_BYTES)
     if mystery_gift:

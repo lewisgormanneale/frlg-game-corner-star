@@ -77,12 +77,15 @@ TEXTS = {
     'ask': 'This card sets your POKéMON JUMP\n'
            'and DODRIO BERRY PICKING records\\p'
            'to 200 jumps and 200 BERRIES,\n'
-           'unless they are higher already.\\p'
+           'with best scores of 4,000 and\\p'
+           '6,000. Records that are higher\n'
+           'already stay as they are.\\p'
            'Shall I set them now?',
-    'done': 'Done! Both records are now at\n'
-            'least 200.\\p'
+    'done': 'Done! Your records are set.\\p'
             'Save the game to keep them, then\n'
-            'look at your TRAINER CARD.',
+            'look at your TRAINER CARD.\\p'
+            'The records are on the signs in\n'
+            'TWO ISLAND’s JOYFUL GAME CORNER.',
     'declined': 'Come back any time.',
     'wrong_rom': 'This gift only works with the\n'
                  'Switch’s FireRed and LeafGreen.',
