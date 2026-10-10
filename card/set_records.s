@@ -1,7 +1,13 @@
-@ Raises the Pokémon Jump and Dodrio Berry Picking records to 200, what the
-@ Trainer Card's minigame star needs (TrainerCard_GenerateCardForLinkPlayer:
-@ berryPick.berriesPicked >= 200 && pokeJump.jumpsInRow >= 200). A record
-@ already at 200 or more is left as it is.
+@ Raises the Pokémon Jump and Dodrio Berry Picking records to what one
+@ 200-jump and one 200-berry game would leave:
+@
+@   pokeJump.jumpsInRow       200    the Trainer Card's minigame star needs
+@   berryPick.berriesPicked   200    both (TrainerCard_GenerateCardForLinkPlayer)
+@   pokeJump.bestJumpScore    4000   10 a jump, plus bonuses for jumping in sync
+@   berryPick.bestScore       6000   about what 200 berries score (README)
+@
+@ Each is raised on its own, like the minigames' TryUpdateRecords do; a record
+@ already at its value or more is left as it is.
 @
 @ Runs in place, from the RAM script, entered through trampoline.s. It first
 @ moves the script pointer past itself, to `resume`, so the script carries on
@@ -19,9 +25,11 @@
     .text
     .align 2
 
-    .equ POKE_JUMP, 0xB00               @ SaveBlock2.pokeJump
+    .equ POKE_JUMP, 0xB00               @ SaveBlock2.pokeJump; offsets below are from it
     .equ JUMPS_IN_ROW, 0x00             @ pokeJump.jumpsInRow, u16
-    .equ BERRIES_PICKED, 0x14           @ berryPick (0xB10).berriesPicked, u16, from pokeJump
+    .equ BEST_JUMP_SCORE, 0x0C          @ pokeJump.bestJumpScore, u32
+    .equ BERRY_BEST_SCORE, 0x10         @ berryPick (0xB10).bestScore, u32
+    .equ BERRIES_PICKED, 0x14           @ berryPick.berriesPicked, u16
     .equ TARGET, 200
 
 set_records:
@@ -46,10 +54,24 @@ set_records:
     bhs 2f
     strh r2, [r0, #BERRIES_PICKED]
 2:
+    ldr r2, best_jump_score
+    ldr r1, [r0, #BEST_JUMP_SCORE]
+    cmp r1, r2
+    bhs 3f
+    str r2, [r0, #BEST_JUMP_SCORE]
+3:
+    ldr r2, berry_best_score
+    ldr r1, [r0, #BERRY_BEST_SCORE]
+    cmp r1, r2
+    bhs 4f
+    str r2, [r0, #BERRY_BEST_SCORE]
+4:
     bx lr
 
     .align 2
-p_script_ptr: .word SCRIPT_PTR
-p_sb2_ptr:    .word SB2_PTR
-poke_jump:    .word POKE_JUMP
+p_script_ptr:     .word SCRIPT_PTR
+p_sb2_ptr:        .word SB2_PTR
+poke_jump:        .word POKE_JUMP
+best_jump_score:  .word 4000
+berry_best_score: .word 6000
 resume:

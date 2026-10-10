@@ -3,8 +3,10 @@
 A Gen 3 Mystery Gift Wonder Card ([`wc3/Joyful Game Corner Star.wc3`](wc3)) for the
 Nintendo Switch release of Pokémon FireRed and LeafGreen (English). The green deliveryman
 upstairs in any Pokémon Center asks first, then raises the save's **Pokémon Jump** and
-**Dodrio Berry Picking** records to 200. That is what the Trainer Card's minigame star
-needs, without the Wireless Adapter and the 2–5 players.
+**Dodrio Berry Picking** records to 200 jumps and 200 berries. That is what the Trainer
+Card's minigame star needs, without the Wireless Adapter and the 2–5 players. It also
+raises the two best scores to 4,000 and 6,000, so the records look like real games (see
+[The minigame records](#the-minigame-records)).
 
 ![The Trainer Card before (blue, no star) and after the card (green, one star), in FireRed for Switch](docs/trainer-card-before-after.png)
 
@@ -26,12 +28,15 @@ don't need a GB-Link adapter.
    Switch: MYSTERY GIFT on the main menu → WONDER CARDS → FRIEND → GBLINK.
 4. **Use it.** Go upstairs in any Pokémon Center and talk to the deliveryman in green.
    Answer YES.
-5. **Save the game.** Then open the Trainer Card from the START menu (your name).
+5. **Save the game.** Then open the Trainer Card from the START menu (your name). The
+   records themselves are on the two signs at the top left of the Joyful Game Corner on
+   Two Island.
 
 The card checks the game before it changes anything. On any game other than the Switch's
 English FireRed or LeafGreen, the deliveryman says the gift doesn't work there.
-Answering NO changes nothing. You can talk to him again, and a record that is already
-200 or higher is left as it is. The card stays until you receive a different one.
+Answering NO changes nothing. Each record is raised on its own and only if it's lower,
+so you can talk to him again safely. The card stays until you toss it (MYSTERY GIFT →
+WONDER CARDS → TOSS) or receive a different one; tossing it doesn't touch the records.
 
 ## What the star needs
 
@@ -53,11 +58,57 @@ if (trainerCard->berriesPicked >= 200 && trainerCard->jumpsInRow >= 200)
 
 Neither field is encrypted (the save's encryption key covers money, coins, items, berry
 powder, game stats and Trainer Tower times, not these), and nothing else is stored for
-the star. The minigames write the same fields (`TryUpdateRecords` in `pokemon_jump.c` and `dodrio_berry_picking.c`), so after the card
-the save looks like one where you jumped 200 times and picked 200 berries. The other
-records (best scores, excellents in a row) stay as they were. The other FRLG stars are
-for the Hall of Fame, the Kanto Pokédex and the National Pokédex. Each star changes the
-card's colour: blue, green, bronze, silver, gold.
+the star. The other FRLG stars are for the Hall of Fame, the Kanto Pokédex and the
+National Pokédex. Each star changes the card's colour: blue, green, bronze, silver, gold.
+
+## The minigame records
+
+Each minigame keeps a few records next to each other in SaveBlock2. The minigames update
+them in `TryUpdateRecords` (`pokemon_jump.c`, `dodrio_berry_picking.c`), each record
+separately and only upwards, so they can come from different games. Three of each are
+on the signs at the top left of the Joyful Game Corner on Two Island:
+
+![The Pokémon Jump and Dodrio Berry-Picking records signs, after the card](docs/records-signs.png)
+
+**Pokémon Jump** (`pokeJump`, SaveBlock2 + `0xB00`). The group jumps one vine together,
+so the jump count and score belong to the whole group, and the game ends the first time
+anyone is hit.
+
+| Field | Offset | On the sign | What it is | The card |
+| --- | --- | --- | --- | --- |
+| `jumpsInRow` | `0xB00` | Jumps in a row | Vines the group cleared in one game | 200 |
+| `bestJumpScore` | `0xB0C` | Best score | 10 a vine, plus a bonus when several players are at the top of their jump for the same vine: 2 players +50, 3 +100, 4 +200, 5 +500 (`sScoreBonuses`). So at least 10 × jumps. 5,000 and up wins berries | 4,000 |
+| `excellentsInRow` | `0xB04` | EXCELLENTS in a row | Vines in a row where all five players were at the top together; only possible with 5 players | unchanged |
+| `gamesWithMaxPlayers` | `0xB06` | — | 5-player games played; never shown or read | unchanged |
+
+A game that ends with 200 jumps or more makes the game save straight away, prize or not.
+
+**Dodrio Berry Picking** (`berryPick`, SaveBlock2 + `0xB10`). Each player picks from
+their own and their neighbours' columns; the game ends for everyone after 10 berries hit
+the ground.
+
+| Field | Offset | On the sign | What it is | The card |
+| --- | --- | --- | --- | --- |
+| `berriesPicked` | `0xB14` | BERRIES picked | Berries you picked in one game, any colour | 200 |
+| `bestScore` | `0xB10` | Best score | Your points in one game: blue 10, green 30, gold 50, minus 50 for each berry that fell in your columns (`GetScore`) | 6,000 |
+| `berriesPickedInRow` | `0xB16` | BERRIES picked in a row with five players | The group's longest run of berries picked by anyone with none falling, saved for all five; only counted with 5 players | unchanged |
+
+Why 4,000 and 6,000:
+
+- **Pokémon Jump:** a 200-jump game scores at least 2,000, which would mean nobody was
+  ever at the top of a jump at the same time as anyone else. 4,000 is 200 jumps plus 40
+  pair bonuses (one vine in five for two players), and stays under the 5,000 prize, so it
+  doesn't suggest a prize you never got.
+- **Dodrio Berry Picking:** berry colours follow your difficulty, which goes up with the
+  berries you eat (thresholds 5, 10, 20, 30, 50, 70, 100, then the same again 100
+  higher): blue, then green, gold, blue/green, blue/gold, gold/green and
+  blue→green→gold. Over each 100 berries that averages about 3,200 points, so 200
+  berries come to about 6,400 before misses. 6,000 is that less a few misses. (It is an
+  estimate: a new berry's colour follows the highest difficulty of the players who can
+  reach its column.)
+
+The "with five players" and EXCELLENTS records stay at whatever they were (0 if you
+never played with five), as they would after games with fewer players.
 
 ## Answers to the open questions
 
@@ -135,7 +186,8 @@ The RAM script ([`tools/build_card.py`](tools/build_card.py)):
    and jumps there.
 5. The code there, [`card/set_records.s`](card/set_records.s), sits in the script, 4-byte
    aligned. It first moves `scriptPtr` past itself, then loads `gSaveBlock2Ptr` and
-   raises `jumpsInRow` and `berriesPicked` to 200 if they are lower. It uses only r0–r3,
+   raises `jumpsInRow` and `berriesPicked` to 200, `bestJumpScore` to 4,000 and
+   `berryPick.bestScore` to 6,000, each only if it is lower. It uses only r0–r3,
    returns with `bx lr`, and the script carries on with a fanfare and "Save the game to
    keep them".
 
@@ -175,7 +227,8 @@ python3 tests/test_card.py
 These run the card's script on a small model of the game's script engine (the commands it
 uses, as `src/scrcmd.c` does them), with SaveBlock1 at each of its 32 possible offsets,
 and run the Thumb code on an emulated ARM CPU (Unicorn) with the Switch addresses. They
-check: both records reach 200; higher records stay; NO and other ROMs (GBA 1.0/1.1,
+check: the four records reach 200, 4,000, 6,000 and 200; each is raised on its own and
+higher ones stay; NO and other ROMs (GBA 1.0/1.1,
 Japanese, French, Emerald, Ruby) change nothing; no other byte of EWRAM changes; r4–r7
 and the stack are kept; the code is aligned; the script fits; and the `.wc3` CRCs and
 layout are right.
@@ -207,34 +260,36 @@ sectors. Game stats are also shown decrypted.
 For each Switch ROM the runner:
 
 - **Diffs the save around the card.** Save, talk and answer YES, save again. Every
-  changed byte must belong to an allowed field, and the records must be 200.
+  changed byte must belong to an allowed field, and the records must be 200, 4,000,
+  6,000 and 200.
 - **Runs a control.** The same inputs for the same number of frames, but answering NO.
-  The two runs' final saves must differ in the two records and nothing else.
+  The two runs' final saves must differ in the four records and nothing else.
 - **Reloads the save.** Saves after the card, resets, presses Continue, and reads the
   records back.
-- **Checks the record rules.** Higher records stay; 199 and 12 become 200.
+- **Checks the record rules.** Higher records stay; each record is raised on its own.
 
 ```
 ok   pokefirered_switch: save diff around the card holds only allowed fields:
-       SaveBlock2+0x0011 playTimeSeconds: 07 -> 1e
-       SaveBlock2+0x0012 playTimeVBlanks: 27 -> 28
-       SaveBlock2+0x0B00 pokeJump.jumpsInRow: 00 -> c8
-       SaveBlock2+0x0B14 berryPick.berriesPicked: 00 -> c8
-       SaveBlock1+0x06B8 objectEvents+0x18: 11 -> 22        (the player, now facing up)
-       SaveBlock1+0x06BC objectEvents+0x1C: 00 -> 01
-       SaveBlock1+0x06C0 objectEvents+0x20: 01 -> 02
+       SaveBlock2+0x0011 playTimeSeconds: 07 -> 20
+       SaveBlock2+0x0012 playTimeVBlanks: 27 -> 0a
+       SaveBlock2+0x0B00 pokeJump.jumpsInRow: 00 -> c8                   (200)
+       SaveBlock2+0x0B0C pokeJump.bestJumpScore: 00000000 -> a00f0000    (4,000)
+       SaveBlock2+0x0B10 berryPick.bestScore: 00000000 -> 70170000       (6,000)
+       SaveBlock2+0x0B14 berryPick.berriesPicked: 00 -> c8               (200)
+       SaveBlock1+0x06B8 objectEvents[0]+0x18: 11 -> 22     (the player, now facing up)
+       SaveBlock1+0x06BC objectEvents[0]+0x1C: 00 -> 01
+       SaveBlock1+0x06C0 objectEvents[0]+0x20: 01 -> 02
        SaveBlock1+0x1200 gameStats (game stat 0 SAVED_GAME): 23 -> 20   (1 -> 2 decrypted)
-ok   pokefirered_switch: both records changed in the save
-ok   pokefirered_switch: saved records are 200
+ok   pokefirered_switch: all four records changed in the save
+ok   pokefirered_switch: saved records are 200, 4000, 6000, 200: [200, 4000, 6000, 200]
 ok   pokefirered_switch: saved-game count went up by one: 1 -> 2
 ok   pokefirered_switch: YES vs NO control, final saves differ only in the records:
-       SaveBlock2+0x0B00 pokeJump.jumpsInRow: 00 -> c8
-       SaveBlock2+0x0B14 berryPick.berriesPicked: 00 -> c8
+       (the four records above, and nothing else)
 ok   pokefirered_switch: NO run, records not in the save diff
 ok   pokefirered_switch: both runs saved the same first save
-ok   pokefirered_switch: records 200 after save, reset and Continue: [200, 200]
-ok   pokefirered_switch: higher records stay: [345, 1234]
-ok   pokefirered_switch: 199 and 12 become 200: [200, 200]
+ok   pokefirered_switch: records kept after save, reset and Continue: [200, 4000, 6000, 200]
+ok   pokefirered_switch: higher records stay: [345, 12345, 98765, 1234]
+ok   pokefirered_switch: each record raised on its own: [200, 4000, 70000, 200]
      (the same for pokeleafgreen_switch)
 ok   pokefirered_rev1 (GBA): refused, records not in the save diff
 ```
@@ -259,8 +314,8 @@ Limits:
 
 ## Safety
 
-- The code writes two u16 values in SaveBlock2, only to raise them, and only after the
-  ROM header check and your YES. The tests above check this in the real ROMs, down to the
+- The code writes four values in SaveBlock2 (`0xB00`, `0xB0C`, `0xB10`, `0xB14`), only to
+  raise them, and only after the ROM header check and your YES. The tests above check this in the real ROMs, down to the
   saved bytes.
 - Receiving this card replaces the Wonder Card you have now, as any card does.
 - Use it only on the Switch's English FireRed or LeafGreen. The card refuses anything else.
@@ -277,9 +332,10 @@ Mystery Gift (*Restore a save* writes one back). That lets you diff your real sa
 4. Back up again: `after.sav`.
 5. Run `python3 tests/save_diff.py before.sav after.sav`.
 
-You should see the two records go to `c8` (200), unless they were already higher. You
-should also see play time, game stat 0 (SAVED_GAME) up by one, and possibly the player's
-`objectEvents` entry from turning around. Anything else is unexpected. Keep `before.sav`:
+You should see the four records change (`jumpsInRow` and `berriesPicked` to `c8`,
+`bestJumpScore` to `a00f0000`, `berryPick.bestScore` to `70170000`), except any that were
+already higher. You should also see play time, game stat 0 (SAVED_GAME) up by one, and possibly the player's
+`objectEvents[0]` entry from turning around. Anything else is unexpected. Keep `before.sav`:
 *Restore a save* puts it back.
 
 ## Credits

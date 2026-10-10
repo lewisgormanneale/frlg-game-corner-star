@@ -10,6 +10,7 @@
 //   peek16 ADDR        print the u16 at ADDR
 //   peek32 ADDR        print the u32 at ADDR
 //   peekptr16 PTR OFF  print the u16 at *(u32 *)PTR + OFF
+//   peekptr32 PTR OFF  print the u32 at *(u32 *)PTR + OFF
 //   dumpsave FILE      write the cartridge's flash (128 KB) to FILE
 //
 //   cc -O2 -o harness harness.c -lmgba
@@ -194,6 +195,10 @@ int main(int argc, char **argv) {
             uint32_t base = core->busRead32(core, strtoul(a, NULL, 0));
             uint32_t addr = base + strtoul(b, NULL, 0);
             printf("peekptr16 0x%08x = %u\n", addr, core->busRead16(core, addr));
+        } else if (!strcmp(command, "peekptr32") && n == 3) {
+            uint32_t base = core->busRead32(core, strtoul(a, NULL, 0));
+            uint32_t addr = base + strtoul(b, NULL, 0);
+            printf("peekptr32 0x%08x = %u\n", addr, core->busRead32(core, addr));
         } else if (!strcmp(command, "dumpsave") && n == 2) {
             FILE *f = fopen(a, "wb");
             if (!f || fwrite(flash(), 1, FLASH_SIZE, f) != FLASH_SIZE) {

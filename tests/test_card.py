@@ -32,6 +32,15 @@ SAVEBLOCK_MOVE_RANGE = 128         # SetSaveBlocksPointers: Random() & 0x7C
 RETURN_TO = 0x03007F00             # where the native code returns to
 STACK = 0x03007E00
 
+# The records the card raises: offset in SaveBlock2, size, and what it raises them to.
+RECORDS = {
+    'jumps': (0xB00, 2, 200),           # pokeJump.jumpsInRow
+    'jump_score': (0xB0C, 4, 4000),     # pokeJump.bestJumpScore
+    'berry_score': (0xB10, 4, 6000),    # berryPick.bestScore
+    'berries': (0xB14, 2, 200),         # berryPick.berriesPicked
+}
+TARGETS = {name: target for name, (_, _, target) in RECORDS.items()}
+
 # ScriptMenu_YesNo leaves 1 for YES and 0 for NO in VAR_RESULT.
 YES, NO = 1, 0
 
@@ -53,7 +62,7 @@ def compare(a, b):
 class Game:
     """Memory and a script engine, enough for the card's script."""
 
-    def __init__(self, header=b'BPRE', revision=10, sb_offset=0, jumps=0, berries=0):
+    def __init__(self, header=b'BPRE', revision=10, sb_offset=0, **records):
         self.uc = Uc(UC_ARCH_ARM, UC_MODE_THUMB)
         self.uc.mem_map(EWRAM, 0x40000)
         self.uc.mem_map(IWRAM, 0x8000)
@@ -63,20 +72,24 @@ class Game:
         self.sb1 = bc.SAVE_BLOCK_1 + sb_offset
         self.sb2 = SAVE_BLOCK_2 + sb_offset
         self.write32(bc.SB2_PTR, self.sb2)
-        self.write16(self.jumps_at, jumps)
-        self.write16(self.berries_at, berries)
         # Fill the rest of pokeJump/berryPick so stray writes show.
-        for at in range(self.sb2 + 0xB00, self.sb2 + 0xB20, 2):
-            if at not in (self.jumps_at, self.berries_at):
-                self.write16(at, 0x5A5A)
+        for at in range(self.sb2 + 0xB00, self.sb2 + 0xB20):
+            self.uc.mem_write(at, b'\x5a')
+        for name, (offset, size, _) in RECORDS.items():
+            self.uc.mem_write(self.sb2 + offset, records.get(name, 0).to_bytes(size, 'little'))
         self.before = bytes(self.uc.mem_read(EWRAM, 0x40000))
         self.vars = {}
         self.messages = []
         self.fanfares = []
         self.locked = False
 
-    jumps_at = property(lambda self: self.sb2 + 0xB00)
-    berries_at = property(lambda self: self.sb2 + 0xB14)
+    def records(self):
+        return {name: int.from_bytes(self.read(self.sb2 + offset, size), 'little')
+                for name, (offset, size, _) in RECORDS.items()}
+
+    def record_bytes(self):
+        """The EWRAM addresses of the four records."""
+        return {self.sb2 + offset + i for offset, size, _ in RECORDS.values() for i in range(size)}
 
     def read(self, at, n):
         return bytes(self.uc.mem_read(at, n))
@@ -219,21 +232,27 @@ class CardTest(unittest.TestCase):
             with self.subTest(sb_offset=sb_offset):
                 for header in (b'BPRE', b'BPGE'):
                     game = self.play(header=header, sb_offset=sb_offset)
-                    self.assertEqual(game.read16(game.jumps_at), 200)
-                    self.assertEqual(game.read16(game.berries_at), 200)
+                    self.assertEqual(game.records(), TARGETS)
                     self.assertEqual(game.messages, [self.texts['ask'], self.texts['done']])
-                    self.assertEqual(game.changed(), {game.jumps_at, game.berries_at})
+                    self.assertTrue(game.changed())
+                    self.assertLessEqual(game.changed(), game.record_bytes())
 
     def test_keeps_higher_records(self):
-        game = self.play(jumps=345, berries=1234)
-        self.assertEqual((game.read16(game.jumps_at), game.read16(game.berries_at)), (345, 1234))
-        game = self.play(jumps=200, berries=12)
-        self.assertEqual((game.read16(game.jumps_at), game.read16(game.berries_at)), (200, 200))
-        game = self.play(jumps=199, berries=9999)
-        self.assertEqual((game.read16(game.jumps_at), game.read16(game.berries_at)), (200, 9999))
+        higher = {'jumps': 345, 'jump_score': 12345, 'berry_score': 98765, 'berries': 1234}
+        game = self.play(**higher)
+        self.assertEqual(game.records(), higher)
+        self.assertEqual(game.changed(), set())
+        # Each record on its own: one just under, one at, two above.
+        start = {'jumps': 199, 'jump_score': 4000, 'berry_score': 0x10000 + 5, 'berries': 9999}
+        game = self.play(**start)
+        self.assertEqual(game.records(), {'jumps': 200, 'jump_score': 4000, 'berry_score': 0x10000 + 5,
+                                          'berries': 9999})
+        start = {'jumps': 200, 'jump_score': 3999, 'berry_score': 5999, 'berries': 12}
+        game = self.play(**start)
+        self.assertEqual(game.records(), TARGETS)
 
     def test_no_changes_nothing(self):
-        game = self.play(answer=NO, jumps=7, berries=8)
+        game = self.play(answer=NO, jumps=7, jump_score=70, berry_score=80, berries=8)
         self.assertEqual(game.messages, [self.texts['ask'], self.texts['declined']])
         self.assertEqual(game.changed(), set())
 

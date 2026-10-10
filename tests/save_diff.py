@@ -77,6 +77,8 @@ FIELDS = {
 }
 
 SB1_FLAGS, SB1_VARS, SB1_GAME_STATS, SB1_QUEST_LOG = 0x0EE0, 0x1000, 0x1200, 0x1300
+SB1_OBJECT_EVENTS = 0x06A0
+OBJECT_EVENT_BYTES = 0x24      # struct ObjectEvent; 16 of them up to 0x08E0
 QUEST_LOG_SCENE_BYTES = (0x2CA0 - 0x1300) // 4
 BOX_MON_BYTES = 80
 IN_BOX_COUNT = 30
@@ -135,7 +137,9 @@ def decode(save):
     return out
 
 
-def field_name(block, offset):
+def field_name(block, offset, with_offset=True):
+    """The field at `offset`, as `field` or `field+0x<offset in it>` (with_offset),
+    with the flag, var, game stat, quest log scene, object or box slot it is in."""
     if block == 'extra':
         return f'sector {EXTRA_SECTORS[0] + offset // SECTOR_SIZE} (Hall of Fame / Trainer Tower)'
     fields = FIELDS[block]
@@ -145,7 +149,10 @@ def field_name(block, offset):
             break
         name, start = field, at
     detail = ''
-    if block == 'SaveBlock1' and name == 'flags':
+    if block == 'SaveBlock1' and name == 'objectEvents':
+        index, start = divmod(offset - SB1_OBJECT_EVENTS, OBJECT_EVENT_BYTES)
+        name, start = f'objectEvents[{index}]', offset - start
+    elif block == 'SaveBlock1' and name == 'flags':
         bit = (offset - SB1_FLAGS) * 8
         detail = f' (flags 0x{bit:X}-0x{bit + 7:X})'
     elif block == 'SaveBlock1' and name == 'vars':
@@ -158,7 +165,9 @@ def field_name(block, offset):
     elif block == 'PokemonStorage' and name == 'boxes':
         mon = (offset - 4) // BOX_MON_BYTES
         detail = f' (box {mon // IN_BOX_COUNT + 1}, slot {mon % IN_BOX_COUNT + 1})'
-    return f'{name}{detail}' if detail else f'{name}+0x{offset - start:X}' if offset != start else name
+    if detail or not with_offset or offset == start:
+        return f'{name}{detail}'
+    return f'{name}+0x{offset - start:X}'
 
 
 def changed_runs(a, b):
@@ -191,14 +200,15 @@ def diff(before, after):
     for block in ('SaveBlock2', 'SaveBlock1', 'PokemonStorage', 'extra'):
         a, b = before[block], after[block]
         for start, end in changed_runs(a, b):
-            # A run that crosses fields is split at field boundaries.
+            # A run that crosses fields is split at field boundaries; it is named
+            # after its first byte.
             at = start
             while at < end:
-                name = field_name(block, at)
+                field = field_name(block, at, with_offset=False)
                 stop = at + 1
-                while stop < end and field_name(block, stop) == name:
+                while stop < end and field_name(block, stop, with_offset=False) == field:
                     stop += 1
-                out.append((block, at, stop - at, name, a[at:stop], b[at:stop]))
+                out.append((block, at, stop - at, field_name(block, at), a[at:stop], b[at:stop]))
                 at = stop
     return out
 
