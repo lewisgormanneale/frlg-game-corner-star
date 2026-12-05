@@ -1,5 +1,21 @@
 # Joyful Game Corner Star: a Wonder Card for FireRed/LeafGreen on Switch
 
+## Why this exists
+
+FireRed and LeafGreen's Trainer Card has a star for the two Joyful Game Corner
+minigames on Two Island: 200 jumps in one game of Pokémon Jump and 200 berries in one
+game of Dodrio Berry Picking. Both are multiplayer only. Pokémon Jump needs 2–5 players
+and Dodrio Berry Picking 3–5, each with their own copy of the game, linked by the GBA
+Wireless Adapter or, in the Switch release, by local wireless between Switches. For most
+people that star is out of reach, so a completed Trainer Card is too.
+
+This repo is a Mystery Gift card that sets those records instead, so the star can be
+earned without gathering a group. It is built only for the Switch release, and it is
+careful about your save: it changes the minigame records and nothing else, and the
+tests check that down to the saved bytes.
+
+## What it is
+
 A Gen 3 Mystery Gift Wonder Card ([`wc3/Joyful Game Corner Star.wc3`](wc3)) for the
 Nintendo Switch release of Pokémon FireRed and LeafGreen (English). The green deliveryman
 upstairs in any Pokémon Center asks first, then raises the save's **Pokémon Jump** and
@@ -110,9 +126,9 @@ Why 4,000 and 6,000:
 The "with five players" and EXCELLENTS records stay at whatever they were (0 if you
 never played with five), as they would after games with fewer players.
 
-## Answers to the open questions
+## What's different about the Switch version
 
-**1. Is the Switch build the stock English ROM?** No. It is its own revision of the
+**The ROM.** The Switch release isn't the GBA ROM. It is its own revision of the
 English ROM: game codes `BPRE`/`BPGE`, header revision byte `0x0A` (revision 10, "1.10")
 where the GBA carts have 0 or 1. pret/pokefirered builds both Switch ROMs byte for byte
 (`make firered_switch leafgreen_switch`, SHA-1 `baa452d0…` and `62b9fc77…`). The
@@ -138,10 +154,7 @@ each checks the ROM header first. A card without native code, such as Nintendo's
 Ticket, works on every revision. This card's addresses happen to be the same in Switch
 FireRed and LeafGreen, so one `.wc3` serves both.
 
-**2. Exact fields and thresholds.** See [What the star needs](#what-the-star-needs): both
-u16 values `>= 200`, read live from SaveBlock2 when the card is drawn.
-
-**3. The `.wc3` format.** A `.wc3` (the format of PKHeX's WC3 plugin and the Mystery Gift
+**The `.wc3` format** is the same as for the GBA games. A `.wc3` (the format of PKHeX's WC3 plugin and the Mystery Gift
 Tool) is 0x58C bytes and copies the save's own layout:
 
 | Offset | Size | What |
@@ -159,9 +172,9 @@ bgType < 8, sendType < 3, maxStamps ≤ 7) and the script with `ValidateRamScrip
 deliveryman (`trywondercardscript`). Over Mystery Gift the page sends only the card and
 the script, and the game computes both CRCs itself when it stores them (`SaveWonderCard`,
 `InitRamScript`), so the CRCs in the file matter only to save editors. This card's
-script uses 547 of the 995 bytes.
+script uses 682 of the 995 bytes.
 
-**4. Does the script run from a stable RAM location?** It runs in place from
+**Where the script runs.** The card's script runs in place from
 `gSaveBlock1Ptr->ramScript.data.script`, SaveBlock1 + `0x3624`. SaveBlock1 moves by a
 random multiple of 4 (0–124 bytes) whenever the game returns to the overworld from a menu,
 battle or scene (`MoveSaveBlocks_ResetHeap` → `SetSaveBlocksPointers`). Within one
@@ -200,8 +213,8 @@ Why this way:
 - **Nothing depends on what the compiler left in registers.** The code finds itself
   through the script context's fixed address, not through `ScrCmd_callnative`'s leftover
   r2/r3.
-- **Self-modifying script** (option 2 in the plan) would need SaveBlock1's address to
-  patch the script itself, the same problem again.
+- **A self-modifying script** (copying `gSaveBlock2Ptr` into a later command's operand)
+  would need SaveBlock1's address to patch the script itself, the same problem again.
 
 The addresses (`sGlobalScriptContext`, `gSaveBlock2Ptr`, `gSaveBlock1`) come from pret's
 Switch builds; [`tools/symbols.sh`](tools/symbols.sh) prints them.
@@ -297,9 +310,9 @@ ok   pokefirered_rev1 (GBA): refused, records not in the save diff
 The control shows that play time, the saved-game count and the player's facing change
 from playing and saving, not from the card. The card's own slot and its RAM script don't
 change: the card stays, as Nintendo's cards do, and runs only when you talk to the
-deliveryman and answer YES. To check that the diff catches a mistake, I moved one of the
-card's writes 2 bytes, onto `berryPick.berriesPickedInRow`. The diff and control checks
-failed and named that field.
+deliveryman and answer YES. To check that the diff catches a mistake, one of the card's
+writes was moved 2 bytes, onto `berryPick.berriesPickedInRow`: the diff and control
+checks failed and named that field.
 
 Limits:
 
@@ -314,9 +327,9 @@ Limits:
 
 ## Safety
 
-- The code writes four values in SaveBlock2 (`0xB00`, `0xB0C`, `0xB10`, `0xB14`), only to
-  raise them, and only after the ROM header check and your YES. The tests above check this in the real ROMs, down to the
-  saved bytes.
+- The code writes four values in SaveBlock2 (`0xB00`, `0xB0C`, `0xB10`, `0xB14`), only
+  to raise them, and only after the ROM header check and your YES. The tests above check
+  this in the real ROMs, down to the saved bytes.
 - Receiving this card replaces the Wonder Card you have now, as any card does.
 - Use it only on the Switch's English FireRed or LeafGreen. The card refuses anything else.
 
@@ -334,13 +347,35 @@ Mystery Gift (*Restore a save* writes one back). That lets you diff your real sa
 
 You should see the four records change (`jumpsInRow` and `berriesPicked` to `c8`,
 `bestJumpScore` to `a00f0000`, `berryPick.bestScore` to `70170000`), except any that were
-already higher. You should also see play time, game stat 0 (SAVED_GAME) up by one, and possibly the player's
-`objectEvents[0]` entry from turning around. Anything else is unexpected. Keep `before.sav`:
-*Restore a save* puts it back.
+already higher. You should also see play time, game stat 0 (SAVED_GAME) up by one, and
+possibly the player's `objectEvents[0]` entry from turning around. Anything else is
+unexpected. Keep `before.sav`: *Restore a save* puts it back.
 
 ## Credits
 
-The `.wc3` layout, the Switch Mystery Gift route and the "check the ROM, carry native
-code" approach follow [gblink-wondercards](https://github.com/GB-Link/gblink-wondercards)
-and [GB-Link-Switch-LDN](https://github.com/GB-Link/GB-Link-Switch-LDN). This repo's code
-is written from scratch against [pret/pokefirered](https://github.com/pret/pokefirered).
+- **[pret/pokefirered](https://github.com/pret/pokefirered)**, the FireRed/LeafGreen
+  decompilation. Everything here is worked out from it: the star check, the minigame
+  records, the save and Wonder Card layouts, the script engine, the Switch revision's
+  changes, and the addresses, taken from its byte-for-byte builds of the Switch ROMs.
+  [pret/agbcc](https://github.com/pret/agbcc) builds them.
+- **The GB-Link team**: [switch.gblink.io](https://switch.gblink.io) and its ESP32
+  firmware ([GB-Link-Switch-LDN](https://github.com/GB-Link/GB-Link-Switch-LDN)) deliver
+  the card to the Switch over Mystery Gift, and back up and restore the save.
+  [gblink-wondercards](https://github.com/GB-Link/gblink-wondercards) showed the
+  approach this card takes: check the ROM header, then run native code from the RAM
+  script. GB-Link-Switch-LDN in turn credits
+  [easyworld/frlg-ldn-trade-esp32](https://github.com/easyworld/frlg-ldn-trade-esp32),
+  [tornadus/frlg-ldn-trade](https://github.com/tornadus/frlg-ldn-trade) and Decryptu's
+  [pokeldn](https://github.com/Decryptu/pokeldn) for the Switch's local wireless and its
+  Mystery Gift. No GB-Link code is copied here.
+- **[PKHeX's WC3 plugin](https://github.com/Bl4ckSh4rk/PKHeXWC3Plugin)** (Bl4ckSh4rk) and
+  Project Pokémon's [Mystery Gift Tool](https://github.com/projectpokemon/Gen3-WCTool),
+  whose `.wc3` file format this card uses.
+- **[mGBA](https://mgba.io)** (libmgba) runs the end-to-end tests,
+  **[Unicorn](https://www.unicorn-engine.org)** the unit tests' ARM code, and
+  **[Pillow](https://python-pillow.org)** writes the screenshots.
+
+Pokémon, FireRed and LeafGreen are trademarks of Nintendo, Creatures and Game Freak. This
+project isn't affiliated with or endorsed by Nintendo, The Pokémon Company or Game Freak.
+No ROMs or game files are included: the tests use ROMs you build yourself from pret's
+decompilation. The screenshots in `docs/` are of the game.
