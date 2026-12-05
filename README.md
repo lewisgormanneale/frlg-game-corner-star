@@ -375,6 +375,11 @@ unexpected. Keep `before.sav`: *Restore a save* puts it back.
   **[Unicorn](https://www.unicorn-engine.org)** the unit tests' ARM code, and
   **[Pillow](https://python-pillow.org)** writes the screenshots.
 
+## Licence
+
+MIT, see [`LICENSE`](LICENSE). It covers this repo's own code, the card and the docs, not
+the game: the screenshots show Nintendo's game, and the trademark notice below applies.
+
 Pokémon, FireRed and LeafGreen are trademarks of Nintendo, Creatures and Game Freak. This
 project isn't affiliated with or endorsed by Nintendo, The Pokémon Company or Game Freak.
 No ROMs or game files are included: the tests use ROMs you build yourself from pret's
