@@ -377,8 +377,9 @@ unexpected. Keep `before.sav`: *Restore a save* puts it back.
 
 ## Licence
 
-MIT, see [`LICENSE`](LICENSE). It covers this repo's own code, the card and the docs, not
-the game: the screenshots show Nintendo's game, and the trademark notice below applies.
+Zero-Clause BSD (0BSD), see [`LICENSE`](LICENSE): use it for anything, no credit
+needed. It covers this repo's own code, the card and the docs, not the game: the
+screenshots show Nintendo's game, and the trademark notice below applies.
 
 Pokémon, FireRed and LeafGreen are trademarks of Nintendo, Creatures and Game Freak. This
 project isn't affiliated with or endorsed by Nintendo, The Pokémon Company or Game Freak.
